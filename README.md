@@ -84,13 +84,9 @@ python -m analyze_features --max-feature-sets 2000
 
 Notes:
 
-- `export_model` requires exactly one model in `classification_models`
-  (default: `LogisticRegression`).
 - `test_model` requires a bundle exported with `sample_unit="patient"`.
 - `compare_models` without `--input` builds features from images; with a
   CSV (`patient_id`, `label`, numeric features) it skips image processing.
-- Per-image features are cached in `.cache/image_features.sqlite3` —
-  delete it to force a full rebuild.
 
 ## Caveats
 
