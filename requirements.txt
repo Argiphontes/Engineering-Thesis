@@ -1,0 +1,16 @@
+# dtcwt 0.14 requires NumPy <2, so keep OpenCV on its NumPy-1-compatible major version.
+numpy>=1.23,<2.0
+pandas>=2.0
+opencv-python>=4.7,<5
+scikit-learn>=1.2
+xgboost>=2.0
+shap>=0.45
+scikit-image>=0.21
+scipy>=1.9
+filelock>=3.0
+instanseg-torch>=0.1.2
+dtcwt>=0.14
+matplotlib>=3.7
+seaborn>=0.12
+openpyxl>=3.1
+joblib>=1.2
