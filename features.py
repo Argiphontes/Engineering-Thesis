@@ -46,9 +46,9 @@ class FeatureExtractor:
         ),
         *(f"dtcwt_mag_s{scale}" for scale in range(1, 4)),
         *(f"dtcwt_aniso_s{scale}" for scale in range(1, 4)),
-        "lfd",
-        "lfd_mean",
-        "lfd_std",
+        "loe",
+        "loe_mean",
+        "loe_std",
         "mfs_alpha_min",
         "mfs_alpha_max",
         "mfs_width",
@@ -158,7 +158,7 @@ class FeatureExtractor:
         )
         self.requires_tissue_mask = bool(
             self._required_tissue_metrics
-            or "image_lfd_spectrum_width" in self._selected_features
+            or "image_loe_spectrum_width" in self._selected_features
         )
         self._required_lbp_bins = tuple(
             index
@@ -173,14 +173,14 @@ class FeatureExtractor:
             and metric in self._required_object_metrics
         )
         self.requires_dtcwt = bool(self._required_dtcwt_metrics)
-        self.requires_lfd = bool(
-            {"lfd", "lfd_mean", "lfd_std"}.intersection(
+        self.requires_loe = bool(
+            {"loe", "loe_mean", "loe_std"}.intersection(
                 self._required_object_metrics
             )
         )
-        self.requires_lfd_map = bool(
-            self.requires_lfd
-            or "image_lfd_spectrum_width" in self._selected_features
+        self.requires_loe_map = bool(
+            self.requires_loe
+            or "image_loe_spectrum_width" in self._selected_features
         )
         self._required_mfs_metrics = tuple(
             metric
@@ -235,8 +235,8 @@ class FeatureExtractor:
                 )
                 if extractor.requires_tissue_mask:
                     required_attributes.add("valid_tissue_area")
-                if "image_lfd_spectrum_width" in extractor._selected_features:
-                    required_attributes.add("image_lfd_spectrum_width")
+                if "image_loe_spectrum_width" in extractor._selected_features:
+                    required_attributes.add("image_loe_spectrum_width")
                 requirements[feature] = (
                     set(extractor._required_object_metrics),
                     required_attributes,
@@ -287,7 +287,7 @@ class FeatureExtractor:
                     self.STATISTICS,
                 )
             )
-            names.append("image_lfd_spectrum_width")
+            names.append("image_loe_spectrum_width")
         return names
 
     @staticmethod
@@ -440,8 +440,13 @@ class FeatureExtractor:
         return maps
 
     @staticmethod
-    def _local_fractal_dimension(grayscale: np.ndarray) -> np.ndarray:
-        """Return a pixel-wise morphological box-counting slope map."""
+    def _local_oscillation_exponent(grayscale: np.ndarray) -> np.ndarray:
+        """Return a pixel-wise Local Oscillation Exponent map.
+
+        The map is a morphological box-counting slope: for each pixel, the
+        regression slope of log(local intensity range) over window sizes
+        3/5/9/17 px against log window size.
+        """
         image = grayscale.astype(np.float32)
         radii = (1, 2, 4, 8)
         log_sizes = np.log(np.asarray([2 * radius + 1 for radius in radii]))
@@ -581,14 +586,14 @@ class FeatureExtractor:
         lbp_image = None
         grayscale = None
         dtcwt_maps: dict[str, np.ndarray] = {}
-        lfd_map = None
+        loe_map = None
         tissue_mask = None
         if self.requires_tissue_mask and image is None:
             raise ValueError("Tissue-burden features require the source image.")
         if image is not None and self.requires_tissue_mask:
             tissue_mask = self._compute_tissue_mask(image)
         if image is not None and (
-            self.requires_color_texture or self.requires_lfd_map
+            self.requires_color_texture or self.requires_loe_map
         ):
             if self.requires_hematoxylin and (
                 hematoxylin is None or eosin is None
@@ -604,7 +609,7 @@ class FeatureExtractor:
                 self.requires_lbp
                 or self.requires_dtcwt
                 or self.requires_mfs
-                or self.requires_lfd_map
+                or self.requires_loe_map
             ):
                 grayscale = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
             if self.requires_lbp:
@@ -621,9 +626,9 @@ class FeatureExtractor:
                     grayscale,
                     self._required_dtcwt_metrics,
                 )
-            if self.requires_lfd_map:
+            if self.requires_loe_map:
                 assert grayscale is not None
-                lfd_map = self._local_fractal_dimension(grayscale)
+                loe_map = self._local_oscillation_exponent(grayscale)
 
         all_object_mask = np.zeros(
             image.shape[:2] if image is not None else object_masks[0].shape,
@@ -777,15 +782,15 @@ class FeatureExtractor:
                         ][object_pixels]
                         row[metric] = float(wavelet_values.mean())
 
-                if self.requires_lfd:
-                    assert lfd_map is not None
-                    object_lfd = lfd_map[row_slice, column_slice][object_pixels]
-                    if "lfd" in self._required_object_metrics:
-                        row["lfd"] = float(object_lfd.mean())
-                    if "lfd_mean" in self._required_object_metrics:
-                        row["lfd_mean"] = float(object_lfd.mean())
-                    if "lfd_std" in self._required_object_metrics:
-                        row["lfd_std"] = float(object_lfd.std())
+                if self.requires_loe:
+                    assert loe_map is not None
+                    object_loe = loe_map[row_slice, column_slice][object_pixels]
+                    if "loe" in self._required_object_metrics:
+                        row["loe"] = float(object_loe.mean())
+                    if "loe_mean" in self._required_object_metrics:
+                        row["loe_mean"] = float(object_loe.mean())
+                    if "loe_std" in self._required_object_metrics:
+                        row["loe_std"] = float(object_loe.std())
 
                 if self.requires_mfs:
                     assert grayscale is not None
@@ -846,13 +851,13 @@ class FeatureExtractor:
                 if median_area > 0
                 else 0.0
             )
-        if "image_lfd_spectrum_width" in self._selected_features:
-            assert lfd_map is not None
+        if "image_loe_spectrum_width" in self._selected_features:
+            assert loe_map is not None
             assert tissue_mask is not None
-            tissue_lfd = lfd_map[tissue_mask]
-            result.attrs["image_lfd_spectrum_width"] = (
-                float(np.percentile(tissue_lfd, 90) - np.percentile(tissue_lfd, 10))
-                if tissue_lfd.size
+            tissue_loe = loe_map[tissue_mask]
+            result.attrs["image_loe_spectrum_width"] = (
+                float(np.percentile(tissue_loe, 90) - np.percentile(tissue_loe, 10))
+                if tissue_loe.size
                 else 0.0
             )
         return result
@@ -1003,12 +1008,12 @@ class FeatureExtractor:
                         if valid_tissue_area > 0
                         else 0.0
                     )
-            if "image_lfd_spectrum_width" in self._selected_features:
+            if "image_loe_spectrum_width" in self._selected_features:
                 widths = [
-                    float(frame.attrs.get("image_lfd_spectrum_width", 0.0))
+                    float(frame.attrs.get("image_loe_spectrum_width", 0.0))
                     for frame in image_features
                 ]
-                row["image_lfd_spectrum_width"] = (
+                row["image_loe_spectrum_width"] = (
                     float(np.mean(widths)) if widths else 0.0
                 )
             if any(
